@@ -1,5 +1,5 @@
 import time
-
+import decimal
 import pymysql
 
 from sqlalchemy import create_engine
@@ -7,9 +7,15 @@ from sqlalchemy import create_engine
 def str_quote(s):
     if s is None or isinstance(s, int) or isinstance(s, float):
         return s
-    s = s.replace("\\'", "'")
-    s = s.replace("'", "''")
-    s = s.replace("\\", "\\\\")
+    if isinstance(s, decimal.Decimal):
+        return str(s)
+    try:
+        s = s.replace("\\'", "'")
+        s = s.replace("'", "''")
+        s = s.replace("\\", "\\\\")
+    except Exception as e:
+        print(s)
+        raise e
     return s
 
 
