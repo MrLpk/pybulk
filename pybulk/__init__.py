@@ -27,6 +27,13 @@ my_data = [
 
 db.push_data('student', my_data, size=2000)
 
+Connections are closed automatically when the program exits or the client
+is garbage collected. To release the pool immediately, call db.close(),
+or use a with statement:
+
+with pybulk.client(cfg) as db:
+    db.push_data('student', my_data, size=2000)
+
 You can also run sql in pybulk like:
 
 data = db.excute_sql('select * from school')

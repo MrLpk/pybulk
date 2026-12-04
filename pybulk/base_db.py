@@ -186,9 +186,19 @@ class Database(object):
         from warnings import filterwarnings
         filterwarnings('ignore',category=pymysql.Warning)
 
+    def close(self):
+        '''
+        释放数据库资源
+        直连模式下连接在每次执行完毕后即关闭，无需额外处理
+        '''
+        pass
+
 
 class Dbalchemy(Database):
-    _engine = None
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._engine = None
 
     @property
     def engine(self):
@@ -246,4 +256,13 @@ class Dbalchemy(Database):
         finally:
             connection.close()
         return result
+
+    def close(self):
+        '''
+        断开与数据库的连接，销毁连接池中的所有连接
+        调用后对象仍可继续使用，连接池会在下次使用时自动重建
+        '''
+        if self._engine is not None:
+            self._engine.dispose()
+            self._engine = None
 

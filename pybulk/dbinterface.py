@@ -1,5 +1,6 @@
 import time
 import math
+import weakref
 
 from . import base_db
 
@@ -14,6 +15,9 @@ class DBInterface(object):
             self.py_db = base_db.Database(**db_setting)
         else:
             self.db = base_db.Database(**db_setting)
+        # 程序退出或对象被回收时自动断开连接，使用方无需显式调用 close()
+        # 注意 finalizer 不能持有 self 的引用，否则对象永远无法被回收
+        self._finalizer = weakref.finalize(self, self.db.close)
             
     def push_data(self, storage_type, datas, size=200, keys=None):
         '''
@@ -210,33 +214,38 @@ class DBInterface(object):
             return
         # 一种实现方式
         conn = self.py_db.connect()
-        with conn.cursor() as cursor:
-            for _data in datas:
-                params = {
-                    'update': storage_type,
-                    'set': _data,
-                    'where':[
-                        (key, 'equals', str(_data[key])),
-                    ],
-                }
-                sql = self.db.get_sql(params)
-                for _ in range(self.deadlock_retry):
-                    try:
-                        cursor.execute(sql)
-                        break
-                    except Exception as e:
-                        if 'Deadlock found when trying to get lock;' in str(e):
-                            if _ == self.deadlock_retry - 1:
-                                print(sql)
-                                raise e
+        try:
+            with conn.cursor() as cursor:
+                for _data in datas:
+                    params = {
+                        'update': storage_type,
+                        'set': _data,
+                        'where':[
+                            (key, 'equals', str(_data[key])),
+                        ],
+                    }
+                    sql = self.db.get_sql(params)
+                    for _ in range(self.deadlock_retry):
+                        try:
+                            cursor.execute(sql)
+                            break
+                        except Exception as e:
+                            if 'Deadlock found when trying to get lock;' in str(e):
+                                if _ == self.deadlock_retry - 1:
+                                    print(sql)
+                                    raise e
+                                else:
+                                    time.sleep(self.deadlock_sleep)
+                                    continue
                             else:
-                                time.sleep(self.deadlock_sleep)
-                                continue
-                        else:
-                            print(sql[:2500])
-                            raise e
-        conn.commit()
-        conn.close()
+                                print(sql[:2500])
+                                raise e
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def execute_sql(self, sql):
         '''
@@ -339,6 +348,19 @@ class DBInterface(object):
         return [x['table_name']for x in res]
     
     def close(self):
-        pass
+        '''
+        断开与数据库的连接，释放连接池中的所有连接
+        程序退出或对象被回收时会自动调用，一般无需手动执行
+        调用后对象仍可继续使用，连接池会在下次使用时自动重建
+        '''
+        db = getattr(self, 'db', None)
+        if db is not None:
+            db.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
 
 CLS_NAME = DBInterface

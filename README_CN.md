@@ -80,3 +80,22 @@ db.clean_table('student')
 ```
 data = db.excute_sql('select * from school')
 ```
+
+断开连接
+
+程序退出或对象被回收时会自动断开与数据库的连接（销毁连接池中的所有连接），无需手动处理。
+
+如需在使用完毕后立即释放连接，也可以显式调用 `close()`：
+
+```
+db.close()
+```
+
+或使用 `with` 语句，退出时自动断开：
+
+```
+with pybulk.client(cfg) as db:
+    db.push_data('student', my_data, size=2000)
+```
+
+调用 `close()` 后对象仍可继续使用，连接池会在下次使用时自动重建。
