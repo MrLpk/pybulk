@@ -22,7 +22,8 @@ def str_quote(s):
 class Database(object):
     is_sqllite = False
     def __init__(self, user=None, password=None, db=None, host='localhost', port=3306,
-            charset='utf8', sqllite_path=None, recycle=300, size=50, timeout=20, interval=1):
+            charset='utf8', sqllite_path=None, recycle=300, size=50, timeout=20, interval=1,
+            max_retries=3, connect_timeout=None, read_timeout=None, write_timeout=None):
         self.user = user
         self.pwd = password
         self.db = db
@@ -34,6 +35,25 @@ class Database(object):
         self.size = size
         self.timeout = timeout
         self.interval = interval
+        self.max_retries = max_retries
+        self.connect_timeout = timeout if connect_timeout is None else connect_timeout
+        self.read_timeout = timeout if read_timeout is None else read_timeout
+        self.write_timeout = timeout if write_timeout is None else write_timeout
+        if self.max_retries < 0:
+            raise ValueError('max_retries must be greater than or equal to 0')
+
+    @staticmethod
+    def is_disconnect_error(error):
+        message = str(error).lower()
+        return any(text in message for text in (
+            'lost connection to',
+            'mysql server has gone away',
+            "can't connect to mysql server",
+            'timed out',
+        ))
+
+    def retry_delay(self, retry):
+        return self.interval * (2 ** retry)
 
     def connect(self):
         connection = pymysql.connect(
@@ -43,7 +63,10 @@ class Database(object):
                             password=self.pwd,
                             db=self.db,
                             charset=self.charset,
-                            cursorclass=pymysql.cursors.DictCursor)
+                            cursorclass=pymysql.cursors.DictCursor,
+                            connect_timeout=self.connect_timeout,
+                            read_timeout=self.read_timeout,
+                            write_timeout=self.write_timeout)
         return connection
 
     def execute_sql_once(self, connection, sql):
@@ -54,11 +77,26 @@ class Database(object):
             return result
 
     def execute_sql(self, sql):
-        connection = self.connect()
-        try:
-            return self.execute_sql_once(connection, sql)
-        finally:
-            connection.close()
+        for attempt in range(self.max_retries + 1):
+            connection = None
+            try:
+                connection = self.connect()
+                return self.execute_sql_once(connection, sql)
+            except Exception as e:
+                if connection is not None:
+                    try:
+                        connection.close()
+                    except Exception:
+                        pass
+                    connection = None
+                if not self.is_disconnect_error(e) or attempt >= self.max_retries:
+                    raise
+                delay = self.retry_delay(attempt)
+                print(f'与数据库失去连接，{delay} 秒后进行第 {attempt + 1}/{self.max_retries} 次重试...')
+                time.sleep(delay)
+            finally:
+                if connection is not None:
+                    connection.close()
 
     def get_sql(self, parameters):
         if 'update' in parameters:
@@ -217,45 +255,27 @@ class Dbalchemy(Database):
                     self.db,
                     self.charset)
                 self._engine = create_engine(
-                    uri, 
+                    uri,
                     pool_size=self.size,
-                    pool_recycle=self.recycle)
+                    pool_recycle=self.recycle,
+                    pool_pre_ping=True,
+                    connect_args={
+                        'connect_timeout': self.connect_timeout,
+                        'read_timeout': self.read_timeout,
+                        'write_timeout': self.write_timeout,
+                    })
         return self._engine
-        
+
     def connect(self):
-        for x in range(5):
-            try:
-                return self.engine.connect()
-            except Exception as e:
-                pass
         return self.engine.connect()
 
     def execute_sql_once(self, connection, sql):
         sql = sql.replace('%', '%%')
-        endtime = time.time() + self.timeout
-        while True:
-            try:
-                result = connection.execute(sql)
-                if result.returns_rows:
-                    return result.fetchall()
-                else:
-                    return None
-            except Exception as e:
-                if 'Lost connection to' in str(e) or 'MySQL server has gone away' in str(e):
-                    print(f'与数据库失去连接，等待重试...')
-                    time.sleep(self.interval)
-                else:
-                    raise e
-            if time.time() > endtime:
-                raise Exception('数据库连接超时')
-
-    def execute_sql(self, sql):
-        connection = self.connect()
-        try:
-            result = self.execute_sql_once(connection, sql)
-        finally:
-            connection.close()
-        return result
+        result = connection.execute(sql)
+        if result.returns_rows:
+            return result.fetchall()
+        else:
+            return None
 
     def close(self):
         '''

@@ -43,48 +43,44 @@ class DBInterface(object):
             keys = datas[0].keys()
         self.insert(storage_type, datas, operator='replace', size=size, keys=keys) 
  
-    def insert(self, storage_type, datas, operator, size, keys): 
-        ''' 
+    def insert(self, storage_type, datas, operator, size, keys):
+        '''
         往指定表添加数据
         param：storage_type，表名
         param：datas，数据
         param：operator, 操作
-        ''' 
-        conn = self.db.connect()
-        try:
-            total = len(datas)
-            if total % size == 0:
-                max_pg = total // size
-            else:
-                max_pg = (total // size) + 1
-            for pg in range(max_pg):
-                start = pg * size
-                end = (pg + 1) * size
-                params = {
-                    'operator': operator,
-                    'table': storage_type,
-                    'values': datas[start:end],
-                }
-                if self.db.is_sqllite:
-                    params['operator'] = 'insert'
-                sql = self.db.get_insert_sql(params, keys=keys)
-                for _ in range(self.deadlock_retry):
-                    try:
-                        self.db.execute_sql_once(conn, sql)
-                        break
-                    except Exception as e:
-                        if 'Deadlock found when trying to get lock;' in str(e):
-                                if _ == self.deadlock_retry - 1:
-                                    print(sql[:2500])
-                                    raise e
-                                else:
-                                    time.sleep(self.deadlock_sleep)
-                                    continue
-                        else:
-                            print(sql[:2500])
-                            raise e
-        finally:
-            conn.close()
+        '''
+        total = len(datas)
+        if total % size == 0:
+            max_pg = total // size
+        else:
+            max_pg = (total // size) + 1
+        for pg in range(max_pg):
+            start = pg * size
+            end = (pg + 1) * size
+            params = {
+                'operator': operator,
+                'table': storage_type,
+                'values': datas[start:end],
+            }
+            if self.db.is_sqllite:
+                params['operator'] = 'insert'
+            sql = self.db.get_insert_sql(params, keys=keys)
+            for _ in range(self.deadlock_retry):
+                try:
+                    self.db.execute_sql(sql)
+                    break
+                except Exception as e:
+                    if 'Deadlock found when trying to get lock;' in str(e):
+                            if _ == self.deadlock_retry - 1:
+                                print(sql[:2500])
+                                raise
+                            else:
+                                time.sleep(self.deadlock_sleep)
+                                continue
+                    else:
+                        print(sql[:2500])
+                        raise
 
     def update_same_val(self, table, vals, ids, key='id', size=1000):
         '''
@@ -92,52 +88,48 @@ class DBInterface(object):
         '''
         if len(ids) == 0:
             return
-        conn = self.db.connect()
-        try:
-            sql = [f'update {table} set']
-            _vals = []
-            for k, v in vals.items():
-                if type(v) is str:
-                    _v = v.replace('"', '""').replace("\\", "\\\\")
-                    _vals.append(f'''{k}="{_v}"''')
-                elif type(v) in (int, float):
-                    _vals.append(f'{k}={v}')
-                elif v is None:
-                    _vals.append(f'{k}=null')
-                else:
-                    raise Exception(f'update_same_val val type error:{type(v)}')
-            sql.append(','.join(_vals))
-            for pg in range(math.ceil(len(ids)/size)):
-                start, end = pg*size, (pg+1)*size
-                if type(ids[0]) is str:
-                    _ids = []
-                    for x in ids[start:end]:
-                        x = x.replace('"', '""').replace("\\", "\\\\")
-                        _ids.append(f'"{x}"')
-                    ids_txt = ','.join(_ids)
-                    where_sql = f'where {key} in ({ids_txt})'
-                elif type(ids[0]) in (int, float):
-                    ids_txt = ','.join((str(x)for x in ids[start:end]))
-                    where_sql = f'where {key} in ({ids_txt})'
-                else:
-                    raise Exception(f'update_same_val id type error:{ids[0]}')
-                for _ in range(self.deadlock_retry):
-                    try:
-                        self.db.execute_sql_once(conn, ' '.join(sql + [where_sql]))
-                        break
-                    except Exception as e:
-                        if 'Deadlock found when trying to get lock;' in str(e):
-                            if _ == self.deadlock_retry - 1:
-                                print(sql)
-                                raise e
-                            else:
-                                time.sleep(self.deadlock_sleep)
-                                continue
+        sql = [f'update {table} set']
+        _vals = []
+        for k, v in vals.items():
+            if type(v) is str:
+                _v = v.replace('"', '""').replace("\\", "\\\\")
+                _vals.append(f'''{k}="{_v}"''')
+            elif type(v) in (int, float):
+                _vals.append(f'{k}={v}')
+            elif v is None:
+                _vals.append(f'{k}=null')
+            else:
+                raise Exception(f'update_same_val val type error:{type(v)}')
+        sql.append(','.join(_vals))
+        for pg in range(math.ceil(len(ids)/size)):
+            start, end = pg*size, (pg+1)*size
+            if type(ids[0]) is str:
+                _ids = []
+                for x in ids[start:end]:
+                    x = x.replace('"', '""').replace("\\", "\\\\")
+                    _ids.append(f'"{x}"')
+                ids_txt = ','.join(_ids)
+                where_sql = f'where {key} in ({ids_txt})'
+            elif type(ids[0]) in (int, float):
+                ids_txt = ','.join((str(x)for x in ids[start:end]))
+                where_sql = f'where {key} in ({ids_txt})'
+            else:
+                raise Exception(f'update_same_val id type error:{ids[0]}')
+            for _ in range(self.deadlock_retry):
+                try:
+                    self.db.execute_sql(' '.join(sql + [where_sql]))
+                    break
+                except Exception as e:
+                    if 'Deadlock found when trying to get lock;' in str(e):
+                        if _ == self.deadlock_retry - 1:
+                            print(sql)
+                            raise
                         else:
-                            print(sql[:2500])
-                            raise e
-        finally:
-            conn.close()
+                            time.sleep(self.deadlock_sleep)
+                            continue
+                    else:
+                        print(sql[:2500])
+                        raise
 
     def _update_data(self, storage_type, datas, key='id'):
         '''
@@ -149,25 +141,21 @@ class DBInterface(object):
         '''
         if len(datas) == 0:
             return
-        conn = self.db.connect()
-        try:
-            for _data in datas:
-                params = {
-                    'update': storage_type,
-                    'set': _data,
-                    'where':[
-                        (key, 'equals', str(_data[key])),
-                    ],
-                }
-                sql = self.db.get_sql(params)
-                try:
-                    self.db.execute_sql_once(conn, sql)
-                except Exception as e:
-                    print(_data)
-                    print(sql)
-                    raise e
-        finally:
-            conn.close()
+        for _data in datas:
+            params = {
+                'update': storage_type,
+                'set': _data,
+                'where':[
+                    (key, 'equals', str(_data[key])),
+                ],
+            }
+            sql = self.db.get_sql(params)
+            try:
+                self.db.execute_sql(sql)
+            except Exception:
+                print(_data)
+                print(sql)
+                raise
             
     def update_data(self, storage_type, datas, key='id', size=1000):
         '''
@@ -212,40 +200,54 @@ class DBInterface(object):
         '''
         if len(datas) == 0:
             return
-        # 一种实现方式
-        conn = self.py_db.connect()
-        try:
-            with conn.cursor() as cursor:
-                for _data in datas:
-                    params = {
-                        'update': storage_type,
-                        'set': _data,
-                        'where':[
-                            (key, 'equals', str(_data[key])),
-                        ],
-                    }
-                    sql = self.db.get_sql(params)
-                    for _ in range(self.deadlock_retry):
-                        try:
-                            cursor.execute(sql)
-                            break
-                        except Exception as e:
-                            if 'Deadlock found when trying to get lock;' in str(e):
-                                if _ == self.deadlock_retry - 1:
-                                    print(sql)
-                                    raise e
+        for attempt in range(self.db.max_retries + 1):
+            conn = None
+            try:
+                conn = self.py_db.connect()
+                with conn.cursor() as cursor:
+                    for _data in datas:
+                        params = {
+                            'update': storage_type,
+                            'set': _data,
+                            'where':[
+                                (key, 'equals', str(_data[key])),
+                            ],
+                        }
+                        sql = self.db.get_sql(params)
+                        for _ in range(self.deadlock_retry):
+                            try:
+                                cursor.execute(sql)
+                                break
+                            except Exception as e:
+                                if 'Deadlock found when trying to get lock;' in str(e):
+                                    if _ == self.deadlock_retry - 1:
+                                        print(sql)
+                                        raise
+                                    else:
+                                        time.sleep(self.deadlock_sleep)
+                                        continue
                                 else:
-                                    time.sleep(self.deadlock_sleep)
-                                    continue
-                            else:
-                                print(sql[:2500])
-                                raise e
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+                                    print(sql[:2500])
+                                    raise
+                conn.commit()
+                return
+            except Exception as e:
+                if conn is not None:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                if not self.db.is_disconnect_error(e) or attempt >= self.db.max_retries:
+                    raise
+                if conn is not None:
+                    conn.close()
+                    conn = None
+                delay = self.db.retry_delay(attempt)
+                print(f'与数据库失去连接，{delay} 秒后进行第 {attempt + 1}/{self.db.max_retries} 次重试...')
+                time.sleep(delay)
+            finally:
+                if conn is not None:
+                    conn.close()
 
     def execute_sql(self, sql):
         '''

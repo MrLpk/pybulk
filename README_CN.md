@@ -37,6 +37,12 @@ cfg = {
 'password': 'root',
 'db': 'info',
 'charset': 'utf8',
+# 以下为可选参数，默认值如下
+'max_retries': 3,
+'interval': 1,
+'connect_timeout': 20,
+'read_timeout': 20,
+'write_timeout': 20,
 }
 
 # 创建db
@@ -46,6 +52,8 @@ db = pybulk.client(cfg)
 db = pybulk.client(sqllite_path="db_path")
 
 ```
+
+MySQL 连接默认启用 `pool_pre_ping`。断连后会关闭失效连接并换新连接重试，`max_retries` 是不包含首次执行的最大重试次数，等待时间按 `interval * 2^n` 递增。`timeout` 可同时设置连接、读取和写入超时的默认值，三个 `*_timeout` 参数可分别覆盖。
 
 写入数据
 ```
