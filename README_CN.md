@@ -51,7 +51,12 @@ db = pybulk.client(sqllite_path="db_path")
 
 ```
 
-MySQL 连接默认启用 `pool_pre_ping`。断连后会关闭失效连接并换新连接重试，`max_retries` 是不包含首次执行的最大重试次数，等待时间按 `interval * 2^n` 递增。`timeout` 设置默认连接超时，`connect_timeout` 可覆盖该值。不设置读取和写入超时，慢 SQL 不会被客户端读/写超时中断。重试次数耗尽后会输出最终失败提示，并抛出原始异常。
+MySQL 连接默认启用 `pool_pre_ping`。断连后会关闭失效连接并换新连接重试，`max_retries` 是不包含首次执行的最大重试次数，等待时间按 `interval * 2^n` 递增。`timeout` 设置默认连接超时，`connect_timeout` 可覆盖该值。不设置读取和写入超时，慢 SQL 不会被客户端读/写超时中断。连接重试次数耗尽后会抛出 `pybulk.DatabaseConnectionError`。调用方应单独捕获并使用 `logger.error(str(e))` 记录一行日志；不要使用 `logger.exception`，否则仍会输出堆栈：
+
+```
+except pybulk.DatabaseConnectionError as e:
+    logger.error(str(e))
+```
 
 写入数据
 ```

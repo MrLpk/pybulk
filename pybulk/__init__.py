@@ -41,6 +41,7 @@ data = db.excute_sql('select * from school')
 """
     
 
+from .base_db import DatabaseConnectionError
 from .dbinterface import DBInterface
 
 def client(cfg=None, alchemy=True):

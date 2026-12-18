@@ -70,6 +70,8 @@ class DBInterface(object):
                 try:
                     self.db.execute_sql(sql)
                     break
+                except base_db.DatabaseConnectionError:
+                    raise
                 except Exception as e:
                     if 'Deadlock found when trying to get lock;' in str(e):
                             if _ == self.deadlock_retry - 1:
@@ -119,6 +121,8 @@ class DBInterface(object):
                 try:
                     self.db.execute_sql(' '.join(sql + [where_sql]))
                     break
+                except base_db.DatabaseConnectionError:
+                    raise
                 except Exception as e:
                     if 'Deadlock found when trying to get lock;' in str(e):
                         if _ == self.deadlock_retry - 1:
@@ -152,6 +156,8 @@ class DBInterface(object):
             sql = self.db.get_sql(params)
             try:
                 self.db.execute_sql(sql)
+            except base_db.DatabaseConnectionError:
+                raise
             except Exception:
                 print(_data)
                 print(sql)
@@ -241,10 +247,7 @@ class DBInterface(object):
                         print(sql[:2500])
                     raise
                 if attempt >= self.db.max_retries:
-                    print(f'数据库重试次数已耗尽（{self.db.max_retries} 次），最后执行失败：{e}')
-                    if sql is not None:
-                        print(sql[:2500])
-                    raise
+                    raise base_db.DatabaseConnectionError(self.db.max_retries, e) from None
                 if conn is not None:
                     conn.close()
                     conn = None

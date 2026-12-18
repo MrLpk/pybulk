@@ -61,4 +61,9 @@ with pybulk.client(cfg) as db:
 data = db.excute_sql('select * from school')
 ```
 
-MySQL connections use `pool_pre_ping` by default. On disconnection, the failed connection is closed and a fresh connection is used for retry. `max_retries` excludes the initial attempt, and delays increase as `interval * 2^n`. `timeout` sets the default connection timeout, and `connect_timeout` overrides it. Read and write timeouts are not set, so slow queries are not interrupted by client-side timeouts. When retries are exhausted, a final message is printed before the original exception is raised.
+MySQL connections use `pool_pre_ping` by default. On disconnection, the failed connection is closed and a fresh connection is used for retry. `max_retries` excludes the initial attempt, and delays increase as `interval * 2^n`. `timeout` sets the default connection timeout, and `connect_timeout` overrides it. Read and write timeouts are not set, so slow queries are not interrupted by client-side timeouts. When connection retries are exhausted, pybulk raises `pybulk.DatabaseConnectionError`. Catch it separately and use `logger.error(str(e))` for a one-line log; do not use `logger.exception`, which would print a stack trace:
+
+```
+except pybulk.DatabaseConnectionError as e:
+    logger.error(str(e))
+```

@@ -4,6 +4,15 @@ import pymysql
 
 from sqlalchemy import create_engine
 
+
+class DatabaseConnectionError(ConnectionError):
+    def __init__(self, retries, error):
+        self.retries = retries
+        self.original_error = error
+        message = str(error).replace('\r', ' ').replace('\n', ' ')
+        super().__init__(f'数据库连接失败，重试次数已耗尽（{retries} 次）：{message}')
+
+
 def str_quote(s):
     if s is None or isinstance(s, int) or isinstance(s, float):
         return s
@@ -88,8 +97,7 @@ class Database(object):
                 if not self.is_disconnect_error(e):
                     raise
                 if attempt >= self.max_retries:
-                    print(f'数据库重试次数已耗尽（{self.max_retries} 次），最后执行失败：{e}')
-                    raise
+                    raise DatabaseConnectionError(self.max_retries, e) from None
                 delay = self.retry_delay(attempt)
                 print(f'与数据库失去连接，{delay} 秒后进行第 {attempt + 1}/{self.max_retries} 次重试...')
                 time.sleep(delay)
