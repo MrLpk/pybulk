@@ -23,7 +23,7 @@ class Database(object):
     is_sqllite = False
     def __init__(self, user=None, password=None, db=None, host='localhost', port=3306,
             charset='utf8', sqllite_path=None, recycle=300, size=50, timeout=20, interval=1,
-            max_retries=3, connect_timeout=None, read_timeout=None, write_timeout=None):
+            max_retries=3, connect_timeout=None):
         self.user = user
         self.pwd = password
         self.db = db
@@ -37,8 +37,6 @@ class Database(object):
         self.interval = interval
         self.max_retries = max_retries
         self.connect_timeout = timeout if connect_timeout is None else connect_timeout
-        self.read_timeout = timeout if read_timeout is None else read_timeout
-        self.write_timeout = timeout if write_timeout is None else write_timeout
         if self.max_retries < 0:
             raise ValueError('max_retries must be greater than or equal to 0')
 
@@ -64,9 +62,7 @@ class Database(object):
                             db=self.db,
                             charset=self.charset,
                             cursorclass=pymysql.cursors.DictCursor,
-                            connect_timeout=self.connect_timeout,
-                            read_timeout=self.read_timeout,
-                            write_timeout=self.write_timeout)
+                            connect_timeout=self.connect_timeout)
         return connection
 
     def execute_sql_once(self, connection, sql):
@@ -261,8 +257,6 @@ class Dbalchemy(Database):
                     pool_pre_ping=True,
                     connect_args={
                         'connect_timeout': self.connect_timeout,
-                        'read_timeout': self.read_timeout,
-                        'write_timeout': self.write_timeout,
                     })
         return self._engine
 
