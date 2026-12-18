@@ -202,6 +202,7 @@ class DBInterface(object):
             return
         for attempt in range(self.db.max_retries + 1):
             conn = None
+            sql = None
             try:
                 conn = self.py_db.connect()
                 with conn.cursor() as cursor:
@@ -221,13 +222,11 @@ class DBInterface(object):
                             except Exception as e:
                                 if 'Deadlock found when trying to get lock;' in str(e):
                                     if _ == self.deadlock_retry - 1:
-                                        print(sql)
                                         raise
                                     else:
                                         time.sleep(self.deadlock_sleep)
                                         continue
                                 else:
-                                    print(sql[:2500])
                                     raise
                 conn.commit()
                 return
@@ -237,7 +236,14 @@ class DBInterface(object):
                         conn.rollback()
                     except Exception:
                         pass
-                if not self.db.is_disconnect_error(e) or attempt >= self.db.max_retries:
+                if not self.db.is_disconnect_error(e):
+                    if sql is not None:
+                        print(sql[:2500])
+                    raise
+                if attempt >= self.db.max_retries:
+                    print(f'数据库重试次数已耗尽（{self.db.max_retries} 次），最后执行失败：{e}')
+                    if sql is not None:
+                        print(sql[:2500])
                     raise
                 if conn is not None:
                     conn.close()

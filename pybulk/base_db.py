@@ -23,7 +23,7 @@ class Database(object):
     is_sqllite = False
     def __init__(self, user=None, password=None, db=None, host='localhost', port=3306,
             charset='utf8', sqllite_path=None, recycle=300, size=50, timeout=20, interval=1,
-            max_retries=3, connect_timeout=None):
+            max_retries=5, connect_timeout=None):
         self.user = user
         self.pwd = password
         self.db = db
@@ -85,7 +85,10 @@ class Database(object):
                     except Exception:
                         pass
                     connection = None
-                if not self.is_disconnect_error(e) or attempt >= self.max_retries:
+                if not self.is_disconnect_error(e):
+                    raise
+                if attempt >= self.max_retries:
+                    print(f'数据库重试次数已耗尽（{self.max_retries} 次），最后执行失败：{e}')
                     raise
                 delay = self.retry_delay(attempt)
                 print(f'与数据库失去连接，{delay} 秒后进行第 {attempt + 1}/{self.max_retries} 次重试...')

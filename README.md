@@ -31,7 +31,7 @@ cfg = {
 'db': 'info',
 'charset': 'utf8',
 # Optional settings and their defaults
-'max_retries': 3,
+'max_retries': 5,
 'interval': 1,
 'connect_timeout': 20,
 }
@@ -61,4 +61,4 @@ with pybulk.client(cfg) as db:
 data = db.excute_sql('select * from school')
 ```
 
-MySQL connections use `pool_pre_ping` by default. On disconnection, the failed connection is closed and a fresh connection is used for retry. `max_retries` excludes the initial attempt, and delays increase as `interval * 2^n`. `timeout` sets the default connection timeout, and `connect_timeout` overrides it. Read and write timeouts are not set, so slow queries are not interrupted by client-side timeouts.
+MySQL connections use `pool_pre_ping` by default. On disconnection, the failed connection is closed and a fresh connection is used for retry. `max_retries` excludes the initial attempt, and delays increase as `interval * 2^n`. `timeout` sets the default connection timeout, and `connect_timeout` overrides it. Read and write timeouts are not set, so slow queries are not interrupted by client-side timeouts. When retries are exhausted, a final message is printed before the original exception is raised.
