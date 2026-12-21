@@ -1,8 +1,9 @@
 import time
 import decimal
-import pymysql
+from collections import OrderedDict
 
-from sqlalchemy import create_engine
+import pymysql
+from sqlalchemy import create_engine, text
 
 
 class DatabaseConnectionError(ConnectionError):
@@ -274,12 +275,65 @@ class Dbalchemy(Database):
     def connect(self):
         return self.engine.connect()
 
+    def _quote_identifier(self, identifier):
+        preparer = self.engine.dialect.identifier_preparer
+        return '.'.join(preparer.quote_identifier(part) for part in identifier.split('.'))
+
+    def get_batch_update_sql(self, storage_type, datas, key='id'):
+        merged = OrderedDict()
+        for data in datas:
+            key_value = data[key]
+            if key_value not in merged:
+                merged[key_value] = OrderedDict()
+            merged[key_value].update(data)
+
+        rows = list(merged.values())
+        columns = OrderedDict()
+        for data in rows:
+            for column in data:
+                if column != key:
+                    columns[column] = None
+        if not columns:
+            return None, None
+
+        key_sql = self._quote_identifier(key)
+        params = {}
+        key_names = []
+        for index, data in enumerate(rows):
+            name = 'key_%d' % index
+            key_names.append(name)
+            params[name] = data[key]
+
+        assignments = []
+        for column_index, column in enumerate(columns):
+            column_sql = self._quote_identifier(column)
+            whens = []
+            for row_index, data in enumerate(rows):
+                if column not in data:
+                    continue
+                value_name = 'value_%d_%d' % (column_index, row_index)
+                params[value_name] = data[column]
+                whens.append('WHEN :%s THEN :%s' % (key_names[row_index], value_name))
+            assignments.append('%s = CASE %s %s ELSE %s END' % (
+                column_sql,
+                key_sql,
+                ' '.join(whens),
+                column_sql,
+            ))
+
+        sql = 'UPDATE %s SET %s WHERE %s IN (%s)' % (
+            self._quote_identifier(storage_type),
+            ', '.join(assignments),
+            key_sql,
+            ', '.join(':%s' % name for name in key_names),
+        )
+        return text(sql), params
+
     def execute_sql_once(self, connection, sql):
-        sql = sql.replace('%', '%%')
-        result = connection.execute(sql)
-        if result.returns_rows:
-            return result.fetchall()
-        else:
+        with connection.begin():
+            result = connection.execute(text(sql))
+            if result.returns_rows:
+                return result.fetchall()
             return None
 
     def close(self):

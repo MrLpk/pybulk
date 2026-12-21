@@ -1,13 +1,13 @@
 # PyBulk 🚀
 [简体中文](README_CN.md) | English
 
-PyBulk is a Python module that wraps PyMySQL to allow simple and fast bulk data insertion into databases. With PyBulk, you can insert thousands of records into a database table in just a few lines of code.
+PyBulk is a Python module that uses SQLAlchemy with PyMySQL to provide simple and fast bulk data writes. With PyBulk, you can insert or update thousands of records in just a few lines of code.
 
-PyBulk builds on top of the PyMySQL library and connection pool to efficiently reuse connections and minimize latency. It handles all the low-level details of executing multiple INSERT statements while protecting your database from overload.
+PyBulk uses SQLAlchemy's connection pool to reuse connections and minimize latency. It handles the low-level details of batched INSERT and UPDATE statements while protecting your database from overload.
 
 Some of the main features of PyBulk include:
 * **Simple API**: Insert bulk data with just a few function calls. No complicated setup required.
-* **Speed**: Leverages PyMySQL's connection pool to quickly insert thousands of records.
+* **Speed**: Leverages SQLAlchemy's connection pool and batched updates to write thousands of records quickly.
 * **Reliability**: Includes error handling and recovery mechanisms to handle transient database errors. Retries failed queries automatically.
 * **Support for REPLACE INTO**: Upsert support allows you to replace existing records in a table or insert new ones.
 * **Compatibility**: Works with MySQL, MariaDB and AWS RDS. Compatible with Python 2 and 3.
@@ -46,6 +46,12 @@ my_data = [
 
 db.push_data('student', my_data, size=2000)
 
+updates = [
+{'name': 'Peter Updated', 'id': 1},
+{'name': 'Harry Updated', 'id': 2},
+]
+db.update_data('student', updates, key='id', size=1000)
+
 # Connections are closed automatically when the program exits or the client
 # is garbage collected. To release the connection pool immediately, call:
 
@@ -60,6 +66,8 @@ with pybulk.client(cfg) as db:
 
 data = db.excute_sql('select * from school')
 ```
+
+MySQL bulk updates use parameterized multi-row CASE UPDATE statements. Each batch executes one SQL statement in one transaction. `size` controls the rows per batch; reduce it for wide rows or long text to stay below `max_allowed_packet`. Missing IDs are not inserted, the last value wins for duplicate IDs in a batch, and omitted columns remain unchanged. The default client shares one SQLAlchemy connection pool for queries and updates, with PyMySQL as the underlying driver. `alchemy=False` retains the legacy direct-connection mode.
 
 MySQL connections use `pool_pre_ping` by default. On disconnection, the failed connection is closed and a fresh connection is used for retry. `max_retries` excludes the initial attempt, and delays increase as `interval * 2^n`. `timeout` sets the default connection timeout, and `connect_timeout` overrides it. Read and write timeouts are not set, so slow queries are not interrupted by client-side timeouts. When connection retries are exhausted, pybulk raises `pybulk.DatabaseConnectionError`. Catch it separately and use `logger.error(str(e))` for a one-line log; do not use `logger.exception`, which would print a stack trace:
 

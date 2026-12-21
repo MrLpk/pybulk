@@ -12,7 +12,6 @@ class DBInterface(object):
         self.deadlock_sleep = 2.5
         if alchemy:
             self.db = base_db.Dbalchemy(**db_setting)
-            self.py_db = base_db.Database(**db_setting)
         else:
             self.db = base_db.Database(**db_setting)
         # 程序退出或对象被回收时自动断开连接，使用方无需显式调用 close()
@@ -171,7 +170,7 @@ class DBInterface(object):
         param：datas，数据
         param：key，主键
         '''
-        return self.batch_update(storage_type, datas, key)
+        return self.batch_update(storage_type, datas, key, size=size)
 
     def batch_update(self, storage_type, datas, key='id', size=1000):
         '''
@@ -190,12 +189,6 @@ class DBInterface(object):
             else:
                 self._batch_update(storage_type, _datas, key)
 
-            # sqllite_path is not None
-            # if len(_datas) <= 20:
-            #     self._update_data(storage_type, _datas, key)
-            # else:
-            #     self._batch_update(storage_type, _datas, key)
-
     def _batch_update(self, storage_type, datas, key='id'):
         '''
         批量更新数据，采用事务方式
@@ -206,11 +199,44 @@ class DBInterface(object):
         '''
         if len(datas) == 0:
             return
+        if not isinstance(self.db, base_db.Dbalchemy):
+            return self._batch_update_pymysql(storage_type, datas, key)
+
+        statement, params = self.db.get_batch_update_sql(storage_type, datas, key)
+        if statement is None:
+            return
+
+        deadlock_attempt = 0
+        reconnect_attempt = 0
+        while True:
+            try:
+                with self.db.engine.begin() as conn:
+                    conn.execute(statement, params)
+                return
+            except Exception as e:
+                message = str(e)
+                if ('Deadlock found when trying to get lock;' in message
+                        and deadlock_attempt + 1 < self.deadlock_retry):
+                    deadlock_attempt += 1
+                    time.sleep(self.deadlock_sleep)
+                    continue
+                if self.db.is_disconnect_error(e):
+                    if reconnect_attempt >= self.db.max_retries:
+                        raise base_db.DatabaseConnectionError(self.db.max_retries, e) from None
+                    delay = self.db.retry_delay(reconnect_attempt)
+                    reconnect_attempt += 1
+                    print(f'与数据库失去连接，{delay} 秒后进行第 {reconnect_attempt}/{self.db.max_retries} 次重试...')
+                    time.sleep(delay)
+                    continue
+                print(str(statement)[:2500])
+                raise
+
+    def _batch_update_pymysql(self, storage_type, datas, key='id'):
         for attempt in range(self.db.max_retries + 1):
             conn = None
             sql = None
             try:
-                conn = self.py_db.connect()
+                conn = self.db.connect()
                 with conn.cursor() as cursor:
                     for _data in datas:
                         params = {

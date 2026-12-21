@@ -1,13 +1,13 @@
 # PyBulk 🚀
 
-PyBulk是一个Python模块，使用PyMySQL库实现了简单且快速的批量数据插入数据库功能。使用PyBulk，你可以使用几行代码将数千条记录插入数据库表中。
+PyBulk是一个Python模块，通过SQLAlchemy和PyMySQL实现了简单且快速的批量数据写入功能。使用PyBulk，你可以使用几行代码将数千条记录插入或更新到数据库表中。
 
-PyBulk基于PyMySQL库和连接池实现了高效地复用连接和最小化延迟。它处理所有的底层细节，可以执行多个INSERT语句，同时保护数据库不受过载。
+PyBulk默认使用SQLAlchemy连接池高效地复用连接和最小化延迟。它处理批量INSERT和UPDATE的底层细节，同时保护数据库不受过载。
 
 PyBulk的一些主要特点包括：
 
 * **简单API**：只需使用几个函数调用即可插入批量数据，无需复杂的设置。
-* **速度**：利用PyMySQL的连接池快速插入数千条记录。
+* **速度**：利用SQLAlchemy连接池和批量UPDATE快速写入数千条记录。
 * **可靠性**：包括错误处理和重试机制，可以处理瞬时数据库错误。自动重试失败的查询。
 * **支持REPLACE INTO**：支持更新已存在的记录或插入新记录。
 * **兼容性**：可与MySQL、SQLite等使用SQL语句的数据库。
@@ -71,9 +71,11 @@ db.push_data('student', my_data, size=2000)
 
 更新数据
 ```
-update=[{'name': 'name1', 'id':1}, {'name': 'name1', 'id':1}]
-db.update_data('student', update, key='id')
+update=[{'name': 'name1', 'id':1}, {'name': 'name2', 'id':2}]
+db.update_data('student', update, key='id', size=1000)
 ```
+
+MySQL批量更新使用参数绑定的多行CASE UPDATE，每批只执行一条SQL并在一个事务中提交。`size`控制每批行数，宽表或长文本可适当调小，避免超过`max_allowed_packet`。不存在的ID不会被插入；同一批中重复ID的字段以后者为准，未提供的字段保持原值。默认客户端的查询和更新共用SQLAlchemy连接池，PyMySQL仅作为底层驱动；`alchemy=False`仍保留原来的直连模式。
 
 REPLACE INTO
 ```
