@@ -2,6 +2,8 @@ import time
 import math
 import weakref
 
+from sqlalchemy import text
+
 from . import base_db
 
 
@@ -202,7 +204,73 @@ class DBInterface(object):
         if not isinstance(self.db, base_db.Dbalchemy):
             return self._batch_update_pymysql(storage_type, datas, key)
 
-        statements = self.db.get_batch_update_statements(storage_type, datas, key)
+        if not self.db.is_update_key_safe_for_case(storage_type, datas, key):
+            statements = self._get_row_update_statements(storage_type, datas, key)
+        else:
+            statements = self._get_case_update_statements(storage_type, datas, key)
+            if statements is None:
+                statements = self._get_row_update_statements(storage_type, datas, key)
+        return self._execute_update_statements(statements)
+
+    def _get_row_update_statements(self, storage_type, datas, key):
+        table_sql = self.db._quote_identifier(storage_type)
+        key_sql = self.db._quote_identifier(key)
+        statements = []
+        for data in datas:
+            columns = [column for column in data if column != key]
+            if not columns:
+                continue
+            params = {'key': data[key]}
+            assignments = []
+            for index, column in enumerate(columns):
+                name = 'value_%d' % index
+                params[name] = data[column]
+                assignments.append('%s=:%s' % (
+                    self.db._quote_identifier(column),
+                    name,
+                ))
+            sql = 'UPDATE %s SET %s WHERE %s=:key' % (
+                table_sql,
+                ', '.join(assignments),
+                key_sql,
+            )
+            statements.append((text(sql), params))
+        return statements
+
+    def _get_case_update_statements(self, storage_type, datas, key):
+        max_packet = self.db.get_max_allowed_packet()
+        if not isinstance(max_packet, int) or max_packet < 2:
+            return None
+        limit = max_packet // 2
+        columns = {
+            column
+            for data in datas
+            for column in data
+            if column != key
+        }
+        row_limit = max(25, min(1000, 2000 // max(1, len(columns))))
+        statements = []
+        batch = []
+        batch_size = 0
+        for data in datas:
+            row_size = self.db.estimate_update_row_size(data, key)
+            if row_size > limit:
+                return None
+            if batch and (len(batch) >= row_limit or batch_size + row_size > limit):
+                statements.extend(self.db.get_batch_update_statements(
+                    storage_type, batch, key,
+                ))
+                batch = []
+                batch_size = 0
+            batch.append(data)
+            batch_size += row_size
+        if batch:
+            statements.extend(self.db.get_batch_update_statements(
+                storage_type, batch, key,
+            ))
+        return statements
+
+    def _execute_update_statements(self, statements):
         if not statements:
             return
 

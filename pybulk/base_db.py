@@ -1,5 +1,6 @@
 import time
 import decimal
+import re
 from collections import OrderedDict
 
 import pymysql
@@ -245,6 +246,8 @@ class Dbalchemy(Database):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._engine = None
+        self._update_key_types = {}
+        self._max_allowed_packet = None
 
     @property
     def engine(self):
@@ -275,9 +278,92 @@ class Dbalchemy(Database):
     def connect(self):
         return self.engine.connect()
 
+    def _identifier_parts(self, identifier):
+        parts = re.findall(r'`(?:``|[^`])*`|[^.]+', identifier)
+        parsed = []
+        for part in parts:
+            part = part.strip()
+            if len(part) >= 2 and part.startswith('`') and part.endswith('`'):
+                part = part[1:-1].replace('``', '`')
+            parsed.append(part)
+        return parsed
+
     def _quote_identifier(self, identifier):
         preparer = self.engine.dialect.identifier_preparer
-        return '.'.join(preparer.quote_identifier(part) for part in identifier.split('.'))
+        return '.'.join(
+            preparer.quote_identifier(part)
+            for part in self._identifier_parts(identifier)
+        )
+
+    def get_update_key_type(self, storage_type, key):
+        table_parts = self._identifier_parts(storage_type)
+        key_parts = self._identifier_parts(key)
+        if len(table_parts) not in (1, 2) or len(key_parts) != 1:
+            return None
+        schema = self.db if len(table_parts) == 1 else table_parts[0]
+        table = table_parts[-1]
+        column = key_parts[0]
+        cache_key = (schema, table, column)
+        if cache_key in self._update_key_types:
+            return self._update_key_types[cache_key]
+
+        try:
+            with self.engine.begin() as conn:
+                row = conn.execute(text(
+                    'SELECT data_type FROM information_schema.columns '
+                    'WHERE table_schema=:schema AND table_name=:table AND column_name=:column'
+                ), {'schema': schema, 'table': table, 'column': column}).fetchone()
+        except Exception:
+            return None
+        result = row[0] if row is not None else None
+        self._update_key_types[cache_key] = result
+        return result
+
+    def is_update_key_safe_for_case(self, storage_type, datas, key):
+        if self.engine.dialect.name != 'mysql':
+            return False
+        key_values = []
+        for data in datas:
+            value = data[key]
+            if type(value) is not int:
+                return False
+            key_values.append(value)
+        if len(set(key_values)) != len(key_values):
+            return False
+        return self.get_update_key_type(storage_type, key) in (
+            'tinyint', 'smallint', 'mediumint', 'int', 'bigint',
+        )
+
+    def get_max_allowed_packet(self):
+        if self._max_allowed_packet is None:
+            try:
+                with self.engine.begin() as conn:
+                    self._max_allowed_packet = conn.execute(
+                        text('SELECT @@max_allowed_packet')
+                    ).scalar()
+            except Exception:
+                return None
+        return self._max_allowed_packet
+
+    @staticmethod
+    def _estimate_param_size(value):
+        if value is None:
+            return 4
+        if isinstance(value, bytes):
+            return 4 * len(value) + 2
+        if isinstance(value, str):
+            encoded = value.encode('utf-8')
+        else:
+            encoded = str(value).encode('utf-8')
+        return 2 * len(encoded) + 2
+
+    def estimate_update_row_size(self, data, key):
+        columns = [column for column in data if column != key]
+        size = 64 * (len(columns) + 1)
+        size += (len(columns) + 1) * self._estimate_param_size(data[key])
+        for column in columns:
+            size += self._estimate_param_size(data[column])
+        return size
 
     def get_batch_update_sql(self, storage_type, datas, key='id'):
         merged = OrderedDict()
@@ -366,4 +452,5 @@ class Dbalchemy(Database):
         if self._engine is not None:
             self._engine.dispose()
             self._engine = None
+            self._max_allowed_packet = None
 
