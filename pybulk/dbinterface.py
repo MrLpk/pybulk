@@ -202,16 +202,18 @@ class DBInterface(object):
         if not isinstance(self.db, base_db.Dbalchemy):
             return self._batch_update_pymysql(storage_type, datas, key)
 
-        statement, params = self.db.get_batch_update_sql(storage_type, datas, key)
-        if statement is None:
+        statements = self.db.get_batch_update_statements(storage_type, datas, key)
+        if not statements:
             return
 
         deadlock_attempt = 0
         reconnect_attempt = 0
         while True:
+            statement = None
             try:
                 with self.db.engine.begin() as conn:
-                    conn.execute(statement, params)
+                    for statement, params in statements:
+                        conn.execute(statement, params)
                 return
             except Exception as e:
                 message = str(e)
@@ -228,7 +230,8 @@ class DBInterface(object):
                     print(f'与数据库失去连接，{delay} 秒后进行第 {reconnect_attempt}/{self.db.max_retries} 次重试...')
                     time.sleep(delay)
                     continue
-                print(str(statement)[:2500])
+                if statement is not None:
+                    print(str(statement)[:2500])
                 raise
 
     def _batch_update_pymysql(self, storage_type, datas, key='id'):

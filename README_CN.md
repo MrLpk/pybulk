@@ -75,7 +75,7 @@ update=[{'name': 'name1', 'id':1}, {'name': 'name2', 'id':2}]
 db.update_data('student', update, key='id', size=1000)
 ```
 
-MySQL批量更新使用参数绑定的多行CASE UPDATE，每批只执行一条SQL并在一个事务中提交。`size`控制每批行数，宽表或长文本可适当调小，避免超过`max_allowed_packet`。不存在的ID不会被插入；同一批中重复ID的字段以后者为准，未提供的字段保持原值。默认客户端的查询和更新共用SQLAlchemy连接池，PyMySQL仅作为底层驱动；`alchemy=False`仍保留原来的直连模式。
+MySQL批量更新使用参数绑定的多行CASE UPDATE，字段组合相同的记录合并为一条SQL，每批在一个事务中提交。`size`控制每批行数，宽表或长文本可适当调小，避免超过`max_allowed_packet`。不存在的ID不会被插入；同一批中重复ID的字段以后者为准。未提供的字段不会出现在SET中，普通字段保持原值，`ON UPDATE CURRENT_TIMESTAMP`等数据库自动更新行为保持不变。默认客户端的查询和更新共用SQLAlchemy连接池，PyMySQL仅作为底层驱动；`alchemy=False`仍保留原来的直连模式。
 
 REPLACE INTO
 ```

@@ -329,6 +329,28 @@ class Dbalchemy(Database):
         )
         return text(sql), params
 
+    def get_batch_update_statements(self, storage_type, datas, key='id'):
+        merged = OrderedDict()
+        for data in datas:
+            key_value = data[key]
+            if key_value not in merged:
+                merged[key_value] = OrderedDict()
+            merged[key_value].update(data)
+
+        groups = OrderedDict()
+        for data in merged.values():
+            columns = tuple(sorted(column for column in data if column != key))
+            if not columns:
+                continue
+            if columns not in groups:
+                groups[columns] = []
+            groups[columns].append(data)
+
+        statements = []
+        for rows in groups.values():
+            statements.append(self.get_batch_update_sql(storage_type, rows, key))
+        return statements
+
     def execute_sql_once(self, connection, sql):
         with connection.begin():
             result = connection.execute(text(sql))
