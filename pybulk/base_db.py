@@ -1,7 +1,10 @@
 import time
 import decimal
 import re
+import os
 from collections import OrderedDict
+
+os.environ.setdefault('SQLALCHEMY_SILENCE_UBER_WARNING', '1')
 
 import pymysql
 from sqlalchemy import create_engine, text
@@ -439,7 +442,9 @@ class Dbalchemy(Database):
 
     def execute_sql_once(self, connection, sql):
         with connection.begin():
-            result = connection.execute(text(sql))
+            result = connection.exec_driver_sql(
+                sql, execution_options={'no_parameters': True}
+            )
             if result.returns_rows:
                 return result.fetchall()
             return None
